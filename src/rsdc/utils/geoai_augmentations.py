@@ -178,7 +178,6 @@ def build_heavy_train_transform() -> AlbumentationsForDetection:
         format="pascal_voc",
         label_fields=["labels", "area", "iscrowd"],
         min_visibility=0.2,   # drop boxes that become <20 % visible
-        min_size=4,           # drop boxes smaller than 4 px
         check_each_sample=True,
     )
 
