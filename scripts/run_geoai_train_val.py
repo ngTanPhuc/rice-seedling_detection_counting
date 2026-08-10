@@ -10,7 +10,7 @@ import geoai.train as gtrain
 from configs.geoai_hyperparams import hyperparams
 import glob
 from src.rsdc.evaluation.evaluate_counting import evaluate_counting_geoai
-from src.rsdc.utils.geoai_utils import wandb_patch
+from src.rsdc.utils.geoai_utils import wandb_patch, augment_patch
 import wandb
 import os
 
@@ -73,9 +73,15 @@ def main():
     # 7. Define the wandb patch
     wandb_patch(project_output_dir)
 
+    # 7b. Apply heavy augmentations to replace geoai's default 2-flip transform
+    original_get_transform = augment_patch()
+
     # 8. Train
     print("[INFO] Starting training...")
     train_geoai(project_output_dir)
+
+    # Restore original transform function
+    gtrain.get_transform = original_get_transform
 
     # 9. Evaluate the model with the test dataset
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

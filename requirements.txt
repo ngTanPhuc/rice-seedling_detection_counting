@@ -7,3 +7,4 @@ numpy
 rasterio
 geopandas
 geoai-py==0.40.1
+albumentations

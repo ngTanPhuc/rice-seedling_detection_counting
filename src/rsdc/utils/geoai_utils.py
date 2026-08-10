@@ -2,6 +2,8 @@ import geoai.train as gtrain
 import wandb
 import os
 
+from src.rsdc.utils.geoai_augmentations import build_heavy_train_transform
+
 
 def wandb_patch(output_dir):
     current_epoch = 0
@@ -72,3 +74,37 @@ def wandb_patch(output_dir):
     gtrain.train_one_epoch = patched_train_one_epoch
     gtrain.evaluate = patched_evaluate
     print("🛠️ W&B patches applied")
+
+
+def augment_patch():
+    """Monkey-patch ``geoai.train.get_transform`` with heavy augmentations.
+
+    The ``geoai`` library's built-in ``get_transform(train=True)`` only applies
+    ``RandomHorizontalFlip(0.5)`` and ``RandomVerticalFlip(0.5)``.  This patch
+    swaps in the Albumentations-based heavy pipeline from
+    :mod:`src.rsdc.utils.geoai_augmentations`, so that Mask R-CNN and Faster
+    R-CNN receive the same augmentation diversity (scale, shear, HSV jitter,
+    aggressive flips) as the YOLO26m pipeline.
+
+    The original function is **replaced in-place** (same mechanism as
+    :func:`wandb_patch`).  ``train_MaskRCNN_model`` calls ``get_transform`` as
+    a bare module-level name, so Python's runtime name resolution picks up the
+    patched version automatically.
+
+    Returns
+    -------
+    callable
+        The original ``get_transform`` function, so the caller can restore it
+        after training if desired.
+    """
+    _original_get_transform = gtrain.get_transform
+    _heavy_transform = build_heavy_train_transform()
+
+    def patched_get_transform(train: bool):
+        if train:
+            return _heavy_transform
+        return _original_get_transform(train=False)
+
+    gtrain.get_transform = patched_get_transform
+    print("🎨 Heavy augmentations applied to geoai train transforms")
+    return _original_get_transform
