@@ -78,7 +78,7 @@ def main():
     train_geoai(project_output_dir)
 
     # 9. Evaluate the model with the test dataset
-    device = torch.device("cuda" if torch.cuda.is_available else "cpu")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model_path = project_output_dir / "models/best_model.pth"
 
     # Define the model architecture
@@ -145,11 +145,11 @@ def main():
     for k, v in coco_metrics.items():
         print(f"[TEST] {k:15}: {v:.4f}")
 
-    print(f"[INFO] Counting uses GeoAI confidence threshold: {args.score_threshold}")
+    print(f"[INFO] Counting uses GeoAI confidence threshold: {args.conf}")
     r2, rmse, mape, counting_rows = evaluate_counting_geoai(
         model,
         test_loader,
-        score_threshold=args.score_threshold,
+        score_threshold=args.conf,
     )
     print(f"Counting -> R2: {r2:.4f} | RMSE: {rmse:.2f} | MAPE: {mape:.2f}%")
 

@@ -21,19 +21,19 @@ echo "========================="
 python -c "import torch; print('CUDA is available:', torch.cuda.is_available())"
 echo "========================="
 
-echo "Start training Mask-RCNN..."
-python -m scripts.run_geoai_train_val -e 120 maskrcnn_2026_06_30_exp01 maskrcnn --score-threshold 0.5
-echo "Finished training!"
+echo "🛸 Start training Mask-RCNN..."
+python -m scripts.run_geoai_train_val -e 150 maskrcnn_2026_07_31_exp01 maskrcnn --conf 0.2
+echo "Finished training Mask-RCNN!"
 echo "---------------------------"
 
-echo "Start training Faster-RCNN..."
-python -m scripts.run_geoai_train_val -e 120 fasterrcnn_2026_06_30_exp01 fasterrcnn --score-threshold 0.5
-echo "Finished training!"
+echo "🛸 Start training Faster-RCNN..."
+python -m scripts.run_geoai_train_val -e 150 fasterrcnn_2026_07_31_exp01 fasterrcnn --conf 0.2
+echo "Finished training Faster-RCNN!"
 echo "---------------------------"
 
 
-echo "Start training YOLO26m..."
+echo "🛸 Start training YOLO26m..."
 yolo settings wandb=True
-python -m scripts.run_yolo26m_train_val -e 120 yolo26m_2026_06_30_exp01 --conf 0.5
-echo "Finished training!"
+python -m scripts.run_yolo26m_train_val -e 150 yolo26m_2026_07_03_exp01 --conf 0.2
+echo "Finished training YOLO26m!"
 echo "---------------------------"
