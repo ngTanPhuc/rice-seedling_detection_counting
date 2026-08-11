@@ -29,6 +29,7 @@ from typing import Dict
 
 import albumentations as A
 import numpy as np
+from scripts.prepare_geoai_dataset import TILE_SIZE
 import torch
 
 
@@ -117,36 +118,62 @@ class AlbumentationsForDetection:
         # --- Rebuild target dict from Albumentations output ---
         new_target = dict(target)
 
-        new_bboxes = transformed["bboxes"]
+        # With clip=True + min_visibility=0, Albumentations never drops boxes,
+        # so the `masks` array stays index-aligned with the surviving boxes.
+        # A box can still be clipped down to zero width/height though; drop
+        # those boxes and their matching masks together to keep the alignment.
+        new_bboxes = np.asarray(transformed["bboxes"], dtype=np.float32)
         if len(new_bboxes) > 0:
-            new_target["boxes"] = torch.tensor(new_bboxes, dtype=torch.float32)
-            for field in ("labels", "area", "iscrowd"):
-                if field in transformed:
-                    val = transformed[field]
-                    if field == "labels":
-                        new_target["labels"] = torch.tensor(val, dtype=torch.int64)
-                    elif field == "area":
-                        new_target["area"] = torch.tensor(val, dtype=torch.float32)
-                    elif field == "iscrowd":
-                        new_target["iscrowd"] = torch.tensor(val, dtype=torch.int64)
+            widths = new_bboxes[:, 2] - new_bboxes[:, 0]
+            heights = new_bboxes[:, 3] - new_bboxes[:, 1]
+            keep = np.where((widths > 0) & (heights > 0))[0]
+
+            new_target["boxes"] = torch.tensor(new_bboxes[keep], dtype=torch.float32)
+            new_target["labels"] = torch.tensor(
+                np.asarray(transformed["labels"])[keep], dtype=torch.int64
+            )
+            new_target["iscrowd"] = torch.tensor(
+                np.asarray(transformed["iscrowd"])[keep], dtype=torch.int64
+            )
+            # Recompute area from the final clipped boxes instead of trusting
+            # the label_field passed through unchanged (scale/crop changes it).
+            kept_boxes = new_bboxes[keep]
+            new_target["area"] = torch.tensor(
+                (kept_boxes[:, 3] - kept_boxes[:, 1]) * (kept_boxes[:, 2] - kept_boxes[:, 0]),
+                dtype=torch.float32,
+            )
+
+            # Prune masks in lockstep with the kept boxes.
+            masks_out = transformed.get("masks")
+            if len(keep) > 0 and masks_out is not None and len(masks_out) > 0:
+                mask_tensors = [
+                    torch.from_numpy(np.asarray(masks_out[i])).to(torch.uint8)
+                    for i in keep
+                ]
+                new_target["masks"] = torch.stack(mask_tensors)
+            else:
+                new_target["masks"] = torch.zeros(
+                    (0, image.shape[1], image.shape[2]), dtype=torch.uint8
+                )
         else:
-            # All boxes were cropped/filtered out by the augmentation
+            # All boxes were cropped out of the image
             new_target["boxes"] = torch.zeros((0, 4), dtype=torch.float32)
             new_target["labels"] = torch.zeros((0,), dtype=torch.int64)
             new_target["area"] = torch.zeros((0,), dtype=torch.float32)
             new_target["iscrowd"] = torch.zeros((0,), dtype=torch.int64)
-
-        if "masks" in transformed and len(transformed["masks"]) > 0:
-            mask_tensors = []
-            for m in transformed["masks"]:
-                mask_tensors.append(torch.from_numpy(m).to(torch.uint8))
-            new_target["masks"] = torch.stack(mask_tensors)
-        else:
             new_target["masks"] = torch.zeros(
                 (0, image.shape[1], image.shape[2]), dtype=torch.uint8
             )
 
         return img_t, new_target
+
+def hsv_rgb_channels(image, **kwargs):
+    rgb, extra = image[..., :3], image[..., 3:]
+    rgb = A.HueSaturationValue(
+        hue_shift_limit=10, sat_shift_limit=40, val_shift_limit=20, p=1.0
+    )(image=rgb)["image"]
+    return np.concatenate([rgb, extra], axis=-1)
+
 
 
 def build_heavy_train_transform() -> AlbumentationsForDetection:
@@ -177,20 +204,29 @@ def build_heavy_train_transform() -> AlbumentationsForDetection:
     bbox_params = A.BboxParams(
         format="pascal_voc",
         label_fields=["labels", "area", "iscrowd"],
-        min_visibility=0.2,   # drop boxes that become <20 % visible
-        check_each_sample=True,
+        # Never let Albumentations drop boxes here: it prunes bboxes + label_fields
+        # in sync but NOT the separate `masks` array, so a box removed by
+        # min_visibility would desync boxes vs masks.  Instead clip boxes to the
+        # image bounds and prune degenerate (zero-area) boxes in the adapter,
+        # together with their matching masks.
+        min_visibility=0.0,
+        clip=True,
+        check_each_transform=True,
     )
 
     transform = A.Compose([
         # Geometric — scale jittering (resizes then crops/pads back via pad)
         A.RandomScale(scale_limit=0.3, p=0.5),
+        A.PadIfNeeded(min_height=TILE_SIZE, min_width=TILE_SIZE, border_mode=0, p=1.0),
+        A.CenterCrop(height=TILE_SIZE, width=TILE_SIZE, p=1.0),
         # Shear ±5°
         A.Affine(shear=(-5, 5), p=0.3, border_mode=0),
         # Flips
         A.HorizontalFlip(p=0.35),
         A.VerticalFlip(p=0.4),
         # Colour / HSV
-        A.HueSaturationValue(hue=0, sat=0.4, val=0.2, p=0.5),
+        # A.HueSaturationValue(hue_shift_limit=10, sat_shift_limit=40, val_shift_limit=20, p=0.5),  # !The Hue only apply to 3 channel but the .tif are 4 channels
+        A.Lambda(image=hsv_rgb_channels, p=0.5),
         A.RandomBrightnessContrast(
             brightness_limit=0.1, contrast_limit=0.1, p=0.3
         ),

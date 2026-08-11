@@ -62,7 +62,7 @@ def wandb_patch(output_dir):
             })
             if is_final_eval: print("[FINAL EVALUATION]")
             print(f"📊 COCO mAP@0.5: {coco_metrics.get('mAP@0.5', 0):.4f} | "
-                  f"mAP@0.5:0.95: {coco_metrics.get('mAP@[0.5:0.95]', 0):.4f}")
+                    f"mAP@0.5:0.95: {coco_metrics.get('mAP@[0.5:0.95]', 0):.4f}")
         except Exception as e:
             print(f"⚠️ COCO metrics failed: {e}")
 
